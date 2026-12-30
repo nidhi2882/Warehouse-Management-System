@@ -1,0 +1,1944 @@
+{
+  "info": {
+    "name": "StoreSync WMS - Phase 1 (CP0-CP3 Testing)",
+    "_postman_id": "a6f74e8a-3b11-4f8b-9f1b-storesync-cp3-v1",
+    "description": "Complete Postman test suite for all currently implemented endpoints (CP0 Health, CP1 Auth & Security, CP2 Master Data CRUD, CP3 Inventory, plus negative/role/scope matrix tests).\n\nHow to run:\n1. Start PostgreSQL (`docker compose up -d`) and the app (`./mvnw spring-boot:run`).\n2. Run the whole collection in Postman Collection Runner (in order), OR run `01 - Auth & Security -> Login - Seeded Owner` first to generate `runTag` and `ownerToken`.\n3. Separate tokens (`ownerToken`, `wmToken`, `smToken`, `workerToken`) are used so running requests never overwrites another role's JWT.\n\nNote: Two tests labeled `[KNOWN GAP]` are expected to fail until Day 1 fixes are applied (`ReorderLevelController.list` missing `@PreAuthorize`, and `ProductController.setStatus` missing `@Valid`).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      { "key": "token", "value": "{{ownerToken}}", "type": "string" }
+    ]
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8085", "type": "string" },
+    { "key": "runTag", "value": "001", "type": "string" },
+    { "key": "ownerToken", "value": "", "type": "string" },
+    { "key": "wmToken", "value": "", "type": "string" },
+    { "key": "smToken", "value": "", "type": "string" },
+    { "key": "workerToken", "value": "", "type": "string" },
+    { "key": "warehouse1Id", "value": "", "type": "string" },
+    { "key": "warehouse2Id", "value": "", "type": "string" },
+    { "key": "rcvLocationId", "value": "", "type": "string" },
+    { "key": "locationId", "value": "", "type": "string" },
+    { "key": "wmUserId", "value": "", "type": "string" },
+    { "key": "smUserId", "value": "", "type": "string" },
+    { "key": "workerUserId", "value": "", "type": "string" },
+    { "key": "productId", "value": "", "type": "string" },
+    { "key": "product2Id", "value": "", "type": "string" },
+    { "key": "supplierId", "value": "", "type": "string" },
+    { "key": "customerId", "value": "", "type": "string" },
+    { "key": "wmEmail", "value": "", "type": "string" },
+    { "key": "smEmail", "value": "", "type": "string" },
+    { "key": "workerEmail", "value": "", "type": "string" },
+    { "key": "wh1Code", "value": "", "type": "string" },
+    { "key": "product1Sku", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "00 - Health",
+      "item": [
+        {
+          "name": "Health Check (Public - 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('App is UP', () => pm.expect(body.status).to.eql('UP'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/actuator/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["actuator", "health"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "01 - CP1 Auth & Security",
+      "item": [
+        {
+          "name": "Login - Seeded Owner (Saves ownerToken + runTag)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('Login succeeded', () => pm.expect(res.success).to.eql(true));",
+                  "pm.test('Has accessToken', () => pm.expect(res.data.accessToken).to.be.a('string').and.not.empty);",
+                  "const tag = Date.now().toString().slice(-6);",
+                  "pm.collectionVariables.set('runTag', tag);",
+                  "pm.collectionVariables.set('ownerToken', res.data.accessToken);",
+                  "pm.collectionVariables.set('wh1Code', 'WH-MUM-' + tag);",
+                  "pm.collectionVariables.set('product1Sku', 'SKU-LAP-' + tag);",
+                  "pm.collectionVariables.set('wmEmail', 'wm.mum.' + tag + '@storesync.local');",
+                  "pm.collectionVariables.set('smEmail', 'sm.mum.' + tag + '@storesync.local');",
+                  "pm.collectionVariables.set('workerEmail', 'worker.mum.' + tag + '@storesync.local');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"owner@storesync.local\",\n  \"password\": \"Owner@12345\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "Get Current User (/api/auth/me - 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test('Role is OWNER', () => pm.expect(res.data.role).to.eql('OWNER'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "me"]
+            }
+          }
+        },
+        {
+          "name": "Get Current User (No Token - Expect 401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode is UNAUTHORIZED', () => pm.expect(pm.response.json().errorCode).to.eql('UNAUTHORIZED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "me"]
+            }
+          }
+        },
+        {
+          "name": "Login - Unknown Email (Expect 401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 401', () => pm.response.to.have.status(401));",
+                  "pm.test('errorCode is UNAUTHORIZED', () => pm.expect(pm.response.json().errorCode).to.eql('UNAUTHORIZED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"nobody.{{runTag}}@storesync.local\",\n  \"password\": \"Wrong@12345\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "Change Password - Weak Password (Expect 422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 422', () => pm.response.to.have.status(422));",
+                  "pm.test('errorCode is BUSINESS_RULE_VIOLATION', () => pm.expect(pm.response.json().errorCode).to.eql('BUSINESS_RULE_VIOLATION'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"oldPassword\": \"Owner@12345\",\n  \"newPassword\": \"short\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/change-password",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "change-password"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - CP2 Warehouses & Locations",
+      "item": [
+        {
+          "name": "Reference - States and Cities (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Has states list', () => pm.expect(pm.response.json().data).to.be.an('array').and.not.empty);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/reference/locations",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "reference", "locations"]
+            }
+          }
+        },
+        {
+          "name": "Create Warehouse 1 - Mumbai (201, saves warehouse1Id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "const res = pm.response.json();",
+                  "pm.collectionVariables.set('warehouse1Id', String(res.data.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{wh1Code}}\",\n  \"name\": \"Mumbai Central Hub {{runTag}}\",\n  \"address\": \"MIDC Andheri East\",\n  \"city\": \"Mumbai\",\n  \"state\": \"Maharashtra\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses"]
+            }
+          }
+        },
+        {
+          "name": "Create Warehouse 2 - Bengaluru (201, saves warehouse2Id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "const res = pm.response.json();",
+                  "pm.collectionVariables.set('warehouse2Id', String(res.data.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"WH-BLR-{{runTag}}\",\n  \"name\": \"Bengaluru Hub {{runTag}}\",\n  \"address\": \"Whitefield Phase 2\",\n  \"city\": \"Bengaluru\",\n  \"state\": \"Karnataka\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses"]
+            }
+          }
+        },
+        {
+          "name": "Create Duplicate Warehouse Code (Expect 409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 409', () => pm.response.to.have.status(409));",
+                  "pm.test('errorCode is DATA_CONFLICT', () => pm.expect(pm.response.json().errorCode).to.eql('DATA_CONFLICT'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{wh1Code}}\",\n  \"name\": \"Duplicate Hub\",\n  \"city\": \"Mumbai\",\n  \"state\": \"Maharashtra\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses"]
+            }
+          }
+        },
+        {
+          "name": "List Warehouses (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('At least 2 warehouses', () => pm.expect(pm.response.json().data.length).to.be.at.least(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses?activeOnly=true",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses"],
+              "query": [{ "key": "activeOnly", "value": "true" }]
+            }
+          }
+        },
+        {
+          "name": "Get Warehouse 1 By ID (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Matches warehouse1Id', () => pm.expect(String(pm.response.json().data.id)).to.eql(pm.collectionVariables.get('warehouse1Id')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Warehouse 1 (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Name updated', () => pm.expect(pm.response.json().data.address).to.eql('MIDC Andheri East Gate 2'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{wh1Code}}\",\n  \"name\": \"Mumbai Central Hub {{runTag}}\",\n  \"address\": \"MIDC Andheri East Gate 2\",\n  \"city\": \"Mumbai\",\n  \"state\": \"Maharashtra\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}"]
+            }
+          }
+        },
+        {
+          "name": "List Locations for WH1 (Saves rcvLocationId, checks RCV & TRN)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const locs = pm.response.json().data;",
+                  "const rcv = locs.find(l => l.type === 'RECEIVING');",
+                  "const trn = locs.find(l => l.type === 'IN_TRANSIT');",
+                  "pm.test('Auto-created RCV exists', () => pm.expect(rcv).to.exist);",
+                  "pm.test('Auto-created TRN exists', () => pm.expect(trn).to.exist);",
+                  "if (rcv) pm.collectionVariables.set('rcvLocationId', String(rcv.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/locations",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "locations"]
+            }
+          }
+        },
+        {
+          "name": "Create Storage Bin A-01-01 (201, saves locationId)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "const res = pm.response.json();",
+                  "pm.test('Type is STORAGE', () => pm.expect(res.data.type).to.eql('STORAGE'));",
+                  "pm.collectionVariables.set('locationId', String(res.data.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"A-01-01\",\n  \"zone\": \"A\",\n  \"rowNo\": \"01\",\n  \"shelf\": \"01\",\n  \"bin\": \"01\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/locations",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "locations"]
+            }
+          }
+        },
+        {
+          "name": "Update Storage Bin (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Shelf updated', () => pm.expect(pm.response.json().data.shelf).to.eql('02'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"A-01-01\",\n  \"zone\": \"A\",\n  \"rowNo\": \"01\",\n  \"shelf\": \"02\",\n  \"bin\": \"01\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/locations/{{locationId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "locations", "{{locationId}}"]
+            }
+          }
+        },
+        {
+          "name": "Deactivate Empty Storage Bin (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Location deactivated', () => pm.expect(pm.response.json().data.active).to.eql(false));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"active\": false\n}" },
+            "url": {
+              "raw": "{{baseUrl}}/api/locations/{{locationId}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "locations", "{{locationId}}", "status"]
+            }
+          }
+        },
+        {
+          "name": "Reactivate Storage Bin (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Location reactivated', () => pm.expect(pm.response.json().data.active).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"active\": true\n}" },
+            "url": {
+              "raw": "{{baseUrl}}/api/locations/{{locationId}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "locations", "{{locationId}}", "status"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - CP2 Users & Assignment",
+      "item": [
+        {
+          "name": "Create Warehouse Manager WH1 (201, saves wmUserId)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('wmUserId', String(pm.response.json().data.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Asha Manager\",\n  \"email\": \"{{wmEmail}}\",\n  \"password\": \"Pass@12345\",\n  \"role\": \"WAREHOUSE_MANAGER\",\n  \"phone\": \"9820011111\",\n  \"warehouseIds\": [{{warehouse1Id}}]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/users",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "users"]
+            }
+          }
+        },
+        {
+          "name": "Create Second WM on WH1 (Expect 409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 409', () => pm.response.to.have.status(409));",
+                  "pm.test('errorCode is DATA_CONFLICT', () => pm.expect(pm.response.json().errorCode).to.eql('DATA_CONFLICT'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Second WM\",\n  \"email\": \"wm2.{{runTag}}@storesync.local\",\n  \"password\": \"Pass@12345\",\n  \"role\": \"WAREHOUSE_MANAGER\",\n  \"warehouseIds\": [{{warehouse1Id}}]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/users",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "users"]
+            }
+          }
+        },
+        {
+          "name": "Create Sales Manager WH1 (201, saves smUserId)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('smUserId', String(pm.response.json().data.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Raj Sales\",\n  \"email\": \"{{smEmail}}\",\n  \"password\": \"Pass@12345\",\n  \"role\": \"SALES_MANAGER\",\n  \"phone\": \"9820022222\",\n  \"warehouseIds\": [{{warehouse1Id}}]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/users",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "users"]
+            }
+          }
+        },
+        {
+          "name": "Create Worker WH1 (201, saves workerUserId)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('workerUserId', String(pm.response.json().data.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Vikram Worker\",\n  \"email\": \"{{workerEmail}}\",\n  \"password\": \"Pass@12345\",\n  \"role\": \"WORKER\",\n  \"phone\": \"9820033333\",\n  \"warehouseIds\": [{{warehouse1Id}}]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/users",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "users"]
+            }
+          }
+        },
+        {
+          "name": "List Users for WH1 (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Has 3 users in WH1', () => pm.expect(pm.response.json().data.content.length).to.eql(3));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/users?warehouseId={{warehouse1Id}}&active=true&page=0&size=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "users"],
+              "query": [
+                { "key": "warehouseId", "value": "{{warehouse1Id}}" },
+                { "key": "active", "value": "true" },
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get User By ID (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Does not expose passwordHash', () => pm.expect(pm.response.json().data).to.not.have.property('passwordHash'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/users/{{wmUserId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "users", "{{wmUserId}}"]
+            }
+          }
+        },
+        {
+          "name": "Update User (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Phone updated', () => pm.expect(pm.response.json().data.phone).to.eql('9820011199'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Asha Manager\",\n  \"phone\": \"9820011199\",\n  \"email\": \"{{wmEmail}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/users/{{wmUserId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "users", "{{wmUserId}}"]
+            }
+          }
+        },
+        {
+          "name": "Assign Warehouses to Sales Manager (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 200', () => pm.response.to.have.status(200));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"warehouseIds\": [{{warehouse1Id}}]\n}" },
+            "url": {
+              "raw": "{{baseUrl}}/api/users/{{smUserId}}/warehouses",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "users", "{{smUserId}}", "warehouses"]
+            }
+          }
+        },
+        {
+          "name": "List Workers of WH1 (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Contains 1 worker', () => pm.expect(pm.response.json().data.content.length).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/workers",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "workers"]
+            }
+          }
+        },
+        {
+          "name": "Login - Warehouse Manager (Saves wmToken)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('wmToken', pm.response.json().data.accessToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{wmEmail}}\",\n  \"password\": \"Pass@12345\"\n}" },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "Login - Sales Manager (Saves smToken)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('smToken', pm.response.json().data.accessToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{smEmail}}\",\n  \"password\": \"Pass@12345\"\n}" },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "Login - Worker (Saves workerToken)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('workerToken', pm.response.json().data.accessToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{workerEmail}}\",\n  \"password\": \"Pass@12345\"\n}" },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - CP2 Products, Suppliers, Customers & Reorder",
+      "item": [
+        {
+          "name": "Create Product 1 - Laptop (201, saves productId)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('productId', String(pm.response.json().data.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sku\": \"{{product1Sku}}\",\n  \"name\": \"Pro Laptop 14\",\n  \"category\": \"Electronics\",\n  \"uom\": \"PCS\",\n  \"unitPrice\": 65000.00,\n  \"costPrice\": 52000.00\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/products",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "products"]
+            }
+          }
+        },
+        {
+          "name": "Create Product 2 - Low Stock Mouse (201, saves product2Id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('product2Id', String(pm.response.json().data.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sku\": \"SKU-MOU-{{runTag}}\",\n  \"name\": \"Wireless Mouse\",\n  \"category\": \"Accessories\",\n  \"uom\": \"PCS\",\n  \"unitPrice\": 999.00,\n  \"costPrice\": 500.00\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/products",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "products"]
+            }
+          }
+        },
+        {
+          "name": "List Products (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 200', () => pm.response.to.have.status(200));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{smToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?activeOnly=true",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "products"],
+              "query": [{ "key": "activeOnly", "value": "true" }]
+            }
+          }
+        },
+        {
+          "name": "Get Product 1 By ID (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 200', () => pm.response.to.have.status(200));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/{{productId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "products", "{{productId}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Product 1 (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 200', () => pm.response.to.have.status(200));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sku\": \"{{product1Sku}}\",\n  \"name\": \"Pro Laptop 14 Gen 2\",\n  \"category\": \"Electronics\",\n  \"uom\": \"PCS\",\n  \"unitPrice\": 66000.00,\n  \"costPrice\": 52000.00\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/products/{{productId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "products", "{{productId}}"]
+            }
+          }
+        },
+        {
+          "name": "Set Reorder Level - Product 1 = 5 (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 200', () => pm.response.to.have.status(200));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"level\": 5\n}" },
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/reorder-levels/{{productId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "reorder-levels", "{{productId}}"]
+            }
+          }
+        },
+        {
+          "name": "Set Reorder Level - Product 2 = 10 (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 200', () => pm.response.to.have.status(200));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"level\": 10\n}" },
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/reorder-levels/{{product2Id}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "reorder-levels", "{{product2Id}}"]
+            }
+          }
+        },
+        {
+          "name": "List Reorder Levels for WH1 (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('2 reorder levels', () => pm.expect(pm.response.json().data.length).to.eql(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/reorder-levels",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "reorder-levels"]
+            }
+          }
+        },
+        {
+          "name": "Create Supplier (201, saves supplierId)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('supplierId', String(pm.response.json().data.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"companyName\": \"Apex Tech Distributors {{runTag}}\",\n  \"contactPerson\": \"Neha Sharma\",\n  \"mobileNo\": \"9820044444\",\n  \"email\": \"supply@apextech.in\",\n  \"address\": \"Lower Parel\",\n  \"city\": \"Mumbai\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/suppliers",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "suppliers"]
+            }
+          }
+        },
+        {
+          "name": "List Suppliers (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 200', () => pm.response.to.have.status(200));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/suppliers?activeOnly=true",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "suppliers"],
+              "query": [{ "key": "activeOnly", "value": "true" }]
+            }
+          }
+        },
+        {
+          "name": "Get Supplier By ID (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 200', () => pm.response.to.have.status(200));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/suppliers/{{supplierId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "suppliers", "{{supplierId}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Supplier (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 200', () => pm.response.to.have.status(200));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"companyName\": \"Apex Tech Distributors {{runTag}}\",\n  \"contactPerson\": \"Neha Sharma\",\n  \"mobileNo\": \"9820044499\",\n  \"email\": \"supply@apextech.in\",\n  \"address\": \"Lower Parel West\",\n  \"city\": \"Mumbai\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/suppliers/{{supplierId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "suppliers", "{{supplierId}}"]
+            }
+          }
+        },
+        {
+          "name": "Replace Supplier Products (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('2 products linked', () => pm.expect(pm.response.json().data.length).to.eql(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    { \"productId\": {{productId}}, \"supplierPrice\": 51000.00 },\n    { \"productId\": {{product2Id}}, \"supplierPrice\": 480.00 }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/suppliers/{{supplierId}}/products",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "suppliers", "{{supplierId}}", "products"]
+            }
+          }
+        },
+        {
+          "name": "List Supplier Products (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 200', () => pm.response.to.have.status(200));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/suppliers/{{supplierId}}/products",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "suppliers", "{{supplierId}}", "products"]
+            }
+          }
+        },
+        {
+          "name": "Create Customer (201, saves customerId)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('customerId', String(pm.response.json().data.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{smToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Metro Retail Store {{runTag}}\",\n  \"email\": \"orders@metro.in\",\n  \"phone\": \"9820055555\",\n  \"shippingAddress\": \"BKC Road\",\n  \"city\": \"Mumbai\",\n  \"source\": \"SHOP\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/customers",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "customers"]
+            }
+          }
+        },
+        {
+          "name": "List Customers (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 200', () => pm.response.to.have.status(200));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{smToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customers",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "customers"]
+            }
+          }
+        },
+        {
+          "name": "Get Customer By ID (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 200', () => pm.response.to.have.status(200));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{smToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customers/{{customerId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "customers", "{{customerId}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Customer (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 200', () => pm.response.to.have.status(200));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{smToken}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Metro Retail Store {{runTag}}\",\n  \"email\": \"orders@metro.in\",\n  \"phone\": \"9820055599\",\n  \"shippingAddress\": \"BKC Road Tower B\",\n  \"city\": \"Mumbai\",\n  \"source\": \"SHOP\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/customers/{{customerId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "customers", "{{customerId}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 - CP3 Inventory",
+      "item": [
+        {
+          "name": "Adjust Stock (+25 FOUND in Bin - 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('onHand == 25', () => pm.expect(d.onHand).to.eql(25));",
+                  "pm.test('available == 25', () => pm.expect(d.available).to.eql(25));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}},\n  \"locationId\": {{locationId}},\n  \"quantity\": 25,\n  \"reason\": \"FOUND\",\n  \"note\": \"Initial physical count\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/stock/adjustments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "stock", "adjustments"]
+            }
+          }
+        },
+        {
+          "name": "Adjust Stock (-5 DAMAGE in Bin - 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('onHand == 20', () => pm.expect(d.onHand).to.eql(20));",
+                  "pm.test('available == 20', () => pm.expect(d.available).to.eql(20));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}},\n  \"locationId\": {{locationId}},\n  \"quantity\": -5,\n  \"reason\": \"DAMAGE\",\n  \"note\": \"Damaged boxes during count\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/stock/adjustments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "stock", "adjustments"]
+            }
+          }
+        },
+        {
+          "name": "Get Warehouse Stock (As Sales Manager - 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const items = pm.response.json().data.content;",
+                  "pm.test('Has 1 stock item', () => pm.expect(items.length).to.eql(1));",
+                  "pm.test('Available is 20', () => pm.expect(items[0].available).to.eql(20));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{smToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/stock?page=0&size=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "stock"],
+              "query": [
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Low Stock List (200 - Product 2 deficit 10)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const items = pm.response.json().data.content;",
+                  "pm.test('1 low stock item', () => pm.expect(items.length).to.eql(1));",
+                  "pm.test('Deficit is 10', () => pm.expect(items[0].deficit).to.eql(10));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/stock/low?page=0&size=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "stock", "low"],
+              "query": [
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Product Movements History (200 - 2 ADJUST rows)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const items = pm.response.json().data.content;",
+                  "pm.test('2 movement rows', () => pm.expect(items.length).to.eql(2));",
+                  "pm.test('All are ADJUST', () => pm.expect(items.every(m => m.movementType === 'ADJUST')).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/{{productId}}/movements?warehouseId={{warehouse1Id}}&page=0&size=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "products", "{{productId}}", "movements"],
+              "query": [
+                { "key": "warehouseId", "value": "{{warehouse1Id}}" },
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Global Stock Summary (Owner Only - 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const items = pm.response.json().data.content;",
+                  "pm.test('Has 1 summary row', () => pm.expect(items.length).to.eql(1));",
+                  "pm.test('Available is 20', () => pm.expect(items[0].available).to.eql(20));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/stock/summary?productId={{productId}}&page=0&size=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "stock", "summary"],
+              "query": [
+                { "key": "productId", "value": "{{productId}}" },
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Adjust Stock = 0 (Expect 422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 422', () => pm.response.to.have.status(422));",
+                  "pm.test('BUSINESS_RULE_VIOLATION', () => pm.expect(pm.response.json().errorCode).to.eql('BUSINESS_RULE_VIOLATION'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}},\n  \"locationId\": {{locationId}},\n  \"quantity\": 0,\n  \"reason\": \"COUNT_CORRECTION\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/stock/adjustments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "stock", "adjustments"]
+            }
+          }
+        },
+        {
+          "name": "Adjust Stock on RCV Location (Expect 422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 422', () => pm.response.to.have.status(422));",
+                  "pm.test('BUSINESS_RULE_VIOLATION', () => pm.expect(pm.response.json().errorCode).to.eql('BUSINESS_RULE_VIOLATION'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}},\n  \"locationId\": {{rcvLocationId}},\n  \"quantity\": 1,\n  \"reason\": \"FOUND\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/stock/adjustments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "stock", "adjustments"]
+            }
+          }
+        },
+        {
+          "name": "Adjust Stock Negative (-999 - Expect 409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 409', () => pm.response.to.have.status(409));",
+                  "pm.test('INSUFFICIENT_STOCK', () => pm.expect(pm.response.json().errorCode).to.eql('INSUFFICIENT_STOCK'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}},\n  \"locationId\": {{locationId}},\n  \"quantity\": -999,\n  \"reason\": \"LOSS\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/stock/adjustments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "stock", "adjustments"]
+            }
+          }
+        },
+        {
+          "name": "Deactivate Bin Holding Stock (Expect 422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 422', () => pm.response.to.have.status(422));",
+                  "pm.test('BUSINESS_RULE_VIOLATION', () => pm.expect(pm.response.json().errorCode).to.eql('BUSINESS_RULE_VIOLATION'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"active\": false\n}" },
+            "url": {
+              "raw": "{{baseUrl}}/api/locations/{{locationId}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "locations", "{{locationId}}", "status"]
+            }
+          }
+        },
+        {
+          "name": "Deactivate Warehouse Holding Stock (Expect 422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 422', () => pm.response.to.have.status(422));",
+                  "pm.test('BUSINESS_RULE_VIOLATION', () => pm.expect(pm.response.json().errorCode).to.eql('BUSINESS_RULE_VIOLATION'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{ownerToken}}", "type": "string" }] },
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"active\": false\n}" },
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "status"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 - Role, Scope & Validation Matrix",
+      "item": [
+        {
+          "name": "WM tries Bengaluru Locations (Expect 403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 403', () => pm.response.to.have.status(403));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse2Id}}/locations",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse2Id}}", "locations"]
+            }
+          }
+        },
+        {
+          "name": "WM tries Bengaluru Stock (Expect 403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 403', () => pm.response.to.have.status(403));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse2Id}}/stock",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse2Id}}", "stock"]
+            }
+          }
+        },
+        {
+          "name": "WM tries Global Stock Summary (Expect 403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 403', () => pm.response.to.have.status(403));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/stock/summary",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "stock", "summary"]
+            }
+          }
+        },
+        {
+          "name": "SM tries Low Stock (Expect 403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 403', () => pm.response.to.have.status(403));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{smToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/stock/low",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "stock", "low"]
+            }
+          }
+        },
+        {
+          "name": "SM tries Stock Adjustment (Expect 403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 403', () => pm.response.to.have.status(403));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{smToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}},\n  \"locationId\": {{locationId}},\n  \"quantity\": 1,\n  \"reason\": \"FOUND\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/stock/adjustments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "stock", "adjustments"]
+            }
+          }
+        },
+        {
+          "name": "Worker tries Warehouse Stock (Expect 403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 403', () => pm.response.to.have.status(403));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{workerToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/stock",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "stock"]
+            }
+          }
+        },
+        {
+          "name": "Worker tries List Users (Expect 403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 403', () => pm.response.to.have.status(403));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{workerToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/users",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "users"]
+            }
+          }
+        },
+        {
+          "name": "Pagination size=101 (Expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 400', () => pm.response.to.have.status(400));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/stock?size=101",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "stock"],
+              "query": [{ "key": "size", "value": "101" }]
+            }
+          }
+        },
+        {
+          "name": "Unknown JSON Property on Create Product (Expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 400', () => pm.response.to.have.status(400));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sku\": \"SKU-BAD-{{runTag}}\",\n  \"name\": \"Bad Field Product\",\n  \"unknownField\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/products",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "products"]
+            }
+          }
+        },
+        {
+          "name": "[KNOWN GAP] Worker tries Reorder Levels (Expect 403 after fix)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 403', () => pm.response.to.have.status(403));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{workerToken}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouse1Id}}/reorder-levels",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "warehouses", "{{warehouse1Id}}", "reorder-levels"]
+            }
+          }
+        },
+        {
+          "name": "[KNOWN GAP] Empty Body on Product Status (Expect 400 after fix)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('VALIDATION_ERROR', () => pm.expect(pm.response.json().errorCode).to.eql('VALIDATION_ERROR'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{wmToken}}", "type": "string" }] },
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": {
+              "raw": "{{baseUrl}}/api/products/{{productId}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "products", "{{productId}}", "status"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

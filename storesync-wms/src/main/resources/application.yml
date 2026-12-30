@@ -1,0 +1,29 @@
+server:
+  port: 8085
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5433/${DB_NAME:wms_db}?options=-c%20TimeZone=UTC
+    username: ${DB_USER:wms_user}
+    password: ${DB_PASSWORD:wms_pass}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  jackson:
+    time-zone: UTC
+  flyway:
+    enabled: true
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:storesync-dev-jwt-secret-key-change-in-production-32bytes}
+    expiration-ms: ${JWT_EXPIRATION_MS:1800000}
+    issuer: ${JWT_ISSUER:storesync-wms}
+  seed:
+    owner-name: ${SEED_OWNER_NAME:StoreSync Owner}
+    owner-email: ${SEED_OWNER_EMAIL:owner@storesync.local}
+    owner-password: ${SEED_OWNER_PASSWORD:Owner@12345}
